@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    // Only read once, by the migration that creates trading_platforms. Platforms
+    // are managed on the Platforms page.
+    'trading' => [
+        'url' => env('TRADING_API_URL'),
+        'secret' => env('TRADING_API_SECRET'),
+    ],
+
 ];
