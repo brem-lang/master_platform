@@ -34,7 +34,7 @@ function settings(array $overrides = []): array
     return [...['name' => 'Alpha', 'url' => 'https://alpha.example.com/api/', 'secret' => 'new-secret'], ...$overrides];
 }
 
-test('only admins who confirmed their password can manage platforms', function () {
+test('only admins can manage platforms, and editing one needs a confirmed password', function () {
     $platform = Platform::factory()->create();
     $requests = [
         ['get', route('trading.platforms.index')],
@@ -44,9 +44,7 @@ test('only admins who confirmed their password can manage platforms', function (
     ];
 
     $this->withSession(['auth.password_confirmed_at' => 0]);
-    foreach ($requests as [$method, $url]) {
-        $this->{$method}($url, ['is_active' => 0])->assertRedirect(route('password.confirm'));
-    }
+    $this->patch(route('trading.platforms.update', $platform), settings())->assertRedirect(route('password.confirm'));
 
     $this->actingAs(User::factory()->create())->withSession(['auth.password_confirmed_at' => time()]);
     foreach ($requests as [$method, $url]) {
@@ -82,6 +80,23 @@ test('a platform is tested, saved with an encrypted secret, and synced', functio
             ->where('platforms.0.clients', 1)
             ->where('platforms.0.updated_by', 'Ada')
             ->missing('platforms.0.secret'));
+});
+
+test('a platform can be added and paused without confirming the password', function () {
+    resolvesTo('8.8.8.8');
+    platformAnswers();
+    $this->withSession(['auth.password_confirmed_at' => 0]);
+
+    $this->get(route('trading.platforms.index'))->assertOk();
+    $this->post(route('trading.platforms.store'), settings())->assertSessionHasNoErrors();
+
+    $platform = Platform::sole();
+    expect($platform->name)->toBe('Alpha');
+
+    $this->from(route('trading.platforms.index'))
+        ->patch(route('trading.platforms.toggle', $platform), ['is_active' => 0])
+        ->assertRedirect(route('trading.platforms.index'));
+    expect($platform->refresh()->is_active)->toBeFalse();
 });
 
 test('a platform that fails the test is not saved', function (int $status, array $body, string $message) {

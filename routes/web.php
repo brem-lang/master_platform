@@ -14,11 +14,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
 });
 
 Route::middleware(['auth', 'verified', 'can:viewTrading'])->prefix('trading')->name('trading.')->group(function () {
-    Route::middleware(RequirePassword::class)->prefix('platforms')->name('platforms.')->group(function () {
+    Route::prefix('platforms')->name('platforms.')->group(function () {
         Route::get('/', [PlatformController::class, 'index'])->name('index');
         Route::post('/', [PlatformController::class, 'store'])->middleware('throttle:10,1')->name('store');
-        Route::patch('{platform}', [PlatformController::class, 'update'])->middleware('throttle:10,1')->name('update');
         Route::patch('{platform}/active', [PlatformController::class, 'toggle'])->middleware('throttle:10,1')->name('toggle');
+
+        // Editing can send a saved secret to another URL, so it asks for the password again.
+        Route::patch('{platform}', [PlatformController::class, 'update'])
+            ->middleware([RequirePassword::class, 'throttle:10,1'])
+            ->name('update');
     });
 
     Route::get('clients', [ClientController::class, 'index'])->name('clients.index');
