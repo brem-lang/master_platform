@@ -5,8 +5,10 @@ use App\Models\Trading\Client;
 use App\Models\Trading\Platform;
 use App\Models\User;
 use App\Services\Trading\HostResolver;
+use App\Services\Trading\TradingSync;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -41,6 +43,7 @@ test('only admins can manage platforms, and editing one needs a confirmed passwo
         ['post', route('trading.platforms.store')],
         ['patch', route('trading.platforms.update', $platform)],
         ['patch', route('trading.platforms.toggle', $platform)],
+        ['delete', route('trading.platforms.destroy')],
     ];
 
     $this->withSession(['auth.password_confirmed_at' => 0]);
@@ -189,6 +192,67 @@ test('pausing stops refreshes and keeps data, resuming syncs again', function ()
 
     $toggle(1);
     Queue::assertPushed(SyncTradingClientListJob::class, 1);
+});
+
+test('platforms are deleted with everything synced from them, and others are kept', function () {
+    $clients = Platform::factory()->count(3)->create()->map(fn (Platform $platform) => Client::factory()->for($platform)->create());
+    foreach ($clients as $client) {
+        $account = $client->accounts()->create(['id' => fake()->uuid(), 'account_number' => 'A1']);
+        $shared = ['account_id' => $account->id, 'symbol' => 'EURUSD', 'side' => 'buy', 'volume' => 1];
+        $client->positions()->create([...$shared, 'id' => fake()->uuid()]);
+        $client->orders()->create([...$shared, 'id' => fake()->uuid(), 'order_type' => 'limit', 'status' => 'pending']);
+        $client->transactions()->create(['id' => fake()->uuid(), 'type' => 'deposit', 'amount' => 5, 'status' => 'approved']);
+        $client->tickets()->create(['id' => fake()->uuid(), 'status' => 'open'])
+            ->messages()->create(['id' => fake()->uuid(), 'sender_type' => 'user']);
+    }
+    [$first, $second, $kept] = $clients->all();
+    $second->delete(); // clients deleted here are still in the table
+    Cache::forever(SyncTradingClientListJob::sinceKey($first->platform_id), 'x');
+
+    $this->from(route('trading.platforms.index'))
+        ->delete(route('trading.platforms.destroy'), ['ids' => [$first->platform_id, $second->platform_id]])
+        ->assertRedirect(route('trading.platforms.index'));
+
+    expect(Platform::pluck('id')->all())->toBe([$kept->platform_id])
+        ->and(Client::withTrashed()->pluck('user_id')->all())->toBe([$kept->user_id])
+        ->and(Cache::has(SyncTradingClientListJob::sinceKey($first->platform_id)))->toBeFalse();
+    foreach (['accounts', 'positions', 'orders', 'transactions', 'tickets'] as $table) {
+        expect(DB::table("trading_{$table}")->pluck('user_id')->all())->toBe([$kept->user_id]);
+    }
+    expect(DB::table('trading_ticket_messages')->pluck('ticket_id')->all())->toBe([$kept->tickets()->sole()->id]);
+});
+
+test('deleting platforms needs a valid list of ids', function (array $data) {
+    $platform = Platform::factory()->create();
+
+    $this->delete(route('trading.platforms.destroy'), $data)->assertSessionHasErrors();
+
+    expect($platform->exists())->toBeTrue();
+})->with([[[]], [['ids' => []]], [['ids' => ['abc']]], [['ids' => 'all']], [['ids' => [[1]]]]]);
+
+test('a sync still running when its platform is deleted leaves nothing behind', function () {
+    $client = Client::factory()->create()->load('platform');
+    $deleted = false;
+    Http::fake(function (Request $request) use ($client, &$deleted) {
+        if (! $deleted) {
+            $deleted = true;
+            $this->delete(route('trading.platforms.destroy'), ['ids' => [$client->platform_id]])->assertRedirect();
+        }
+
+        return Http::response(['data' => match (true) {
+            str_contains($request->url(), '/wallet') => [
+                'balance' => 1, 'equity' => 1, 'withdrawable' => 1, 'bonus_total' => 0,
+                'accounts' => [['id' => fake()->uuid(), 'account_number' => 'A1']],
+            ],
+            default => [],
+        }]);
+    });
+
+    app(TradingSync::class)->syncClient($client);
+
+    expect($deleted)->toBeTrue()
+        ->and(Client::withTrashed()->count())->toBe(0)
+        ->and(DB::table('trading_accounts')->count())->toBe(0);
 });
 
 test('the platform from the environment is carried over once', function () {

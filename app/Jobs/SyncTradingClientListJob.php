@@ -39,6 +39,14 @@ class SyncTradingClientListJob implements ShouldBeUnique, ShouldQueue
         return $this->platformId.($this->full ? '-full' : '-incremental').($this->withClients ? '-clients' : '');
     }
 
+    /**
+     * Where the start of a platform's last list sync is cached.
+     */
+    public static function sinceKey(int $platformId): string
+    {
+        return "trading.clients_since.{$platformId}";
+    }
+
     public function handle(TradingSync $sync): void
     {
         $platform = Platform::query()->where('is_active', true)->find($this->platformId);
@@ -47,7 +55,7 @@ class SyncTradingClientListJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $sinceKey = "trading.clients_since.{$platform->id}";
+        $sinceKey = self::sinceKey($platform->id);
 
         // Overlap by a minute so changes made during the sync are not missed.
         $startedAt = now()->subMinute()->toIso8601String();

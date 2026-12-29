@@ -17,6 +17,7 @@ Route::middleware(['auth', 'verified', 'can:viewTrading'])->prefix('trading')->n
     Route::prefix('platforms')->name('platforms.')->group(function () {
         Route::get('/', [PlatformController::class, 'index'])->name('index');
         Route::post('/', [PlatformController::class, 'store'])->middleware('throttle:10,1')->name('store');
+        Route::delete('/', [PlatformController::class, 'destroy'])->middleware('throttle:10,1')->name('destroy');
         Route::patch('{platform}/active', [PlatformController::class, 'toggle'])->middleware('throttle:10,1')->name('toggle');
 
         // Editing can send a saved secret to another URL, so it asks for the password again.

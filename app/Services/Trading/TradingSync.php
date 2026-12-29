@@ -80,6 +80,11 @@ class TradingSync
         $threads = $this->changedThreads($api, $client, $tickets);
 
         DB::transaction(function () use ($platform, $userId, $me, $wallet, $kyc, $positions, $orders, $transactions, $tickets, $threads): void {
+            // The platform may have been deleted during the download.
+            if (Client::withTrashed()->whereKey($userId)->lockForUpdate()->first(['user_id']) === null) {
+                return;
+            }
+
             Client::withTrashed()->whereKey($userId)->update([
                 'client_id' => $me['client_id'] ?? null,
                 'full_name' => $me['full_name'] ?? null,

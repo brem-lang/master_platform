@@ -11,7 +11,7 @@ Queued jobs copy client data from one or more trading platforms into the `tradin
 | Daily at 03:05 UTC | Full client list                     |
 | Daily at 03:35 UTC | All data of every demo client        |
 
-Platforms are added, edited and paused on the **Platforms** page. Their secrets are encrypted with `APP_KEY`; if that key changes, enter them again. The ids in our tables and URLs are our own, so platforms that use the same ids stay apart. `remote_id` holds the platform's id.
+Platforms are added, edited, paused and deleted on the **Platforms** page. Pausing keeps the synced data; deleting permanently removes the platform, its secret and everything synced from it, including edits made here. Their secrets are encrypted with `APP_KEY`; if that key changes, enter them again. The ids in our tables and URLs are our own, so platforms that use the same ids stay apart. `remote_id` holds the platform's id.
 
 Admins can edit a client's name, email, phone and country, or delete one or more clients. This changes only this app, never the trading platform. The sync keeps edited fields until **Use platform values** is chosen, and skips deleted clients until they are restored from the **Deleted** list.
 

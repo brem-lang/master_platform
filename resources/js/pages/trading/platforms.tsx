@@ -6,6 +6,7 @@ import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogClose,
@@ -18,7 +19,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatDateTime, formatNumber } from '@/lib/format';
-import { index, store, toggle, update } from '@/routes/trading/platforms';
+import {
+    destroy,
+    index,
+    store,
+    toggle,
+    update,
+} from '@/routes/trading/platforms';
 import type { TradingPlatform } from '@/types';
 
 const columns: Column<TradingPlatform>[] = [
@@ -83,6 +90,7 @@ const columns: Column<TradingPlatform>[] = [
                         </>
                     )}
                 </Form>
+                <DeletePlatforms platforms={[platform]} trigger="Delete" />
             </div>
         ),
     },
@@ -93,6 +101,40 @@ export default function TradingPlatforms({
 }: {
     platforms: TradingPlatform[];
 }) {
+    const [picked, setPicked] = useState<number[]>([]);
+    const selected = platforms.filter(({ id }) => picked.includes(id));
+
+    const selectColumn: Column<TradingPlatform> = {
+        header: 'Select',
+        headerCell: (
+            <Checkbox
+                aria-label="Select all platforms"
+                checked={
+                    selected.length === platforms.length ||
+                    (selected.length > 0 && 'indeterminate')
+                }
+                onCheckedChange={(checked) =>
+                    setPicked(
+                        checked === true ? platforms.map(({ id }) => id) : [],
+                    )
+                }
+            />
+        ),
+        cell: (platform) => (
+            <Checkbox
+                aria-label={`Select ${platform.name}`}
+                checked={picked.includes(platform.id)}
+                onCheckedChange={(checked) =>
+                    setPicked(
+                        checked === true
+                            ? [...picked, platform.id]
+                            : picked.filter((id) => id !== platform.id),
+                    )
+                }
+            />
+        ),
+    };
+
     return (
         <>
             <Head title="Platforms" />
@@ -100,12 +142,22 @@ export default function TradingPlatforms({
                 <div className="flex flex-wrap items-start justify-between gap-4">
                     <Heading
                         title="Platforms"
-                        description="The trading platforms that clients are synced from. Pausing one keeps its data."
+                        description="The trading platforms that clients are synced from. Pausing one keeps its data; deleting one removes it."
                     />
                     <PlatformDialog />
                 </div>
+                {selected.length > 0 && (
+                    <div className="flex items-center gap-3 text-sm">
+                        <span>{selected.length} selected</span>
+                        <DeletePlatforms
+                            platforms={selected}
+                            trigger="Delete selected"
+                            onDeleted={() => setPicked([])}
+                        />
+                    </div>
+                )}
                 <DataTable
-                    columns={columns}
+                    columns={[selectColumn, ...columns]}
                     rows={platforms}
                     rowKey={(platform) => String(platform.id)}
                     empty="No platforms yet. Add one to start syncing."
@@ -206,6 +258,110 @@ function PlatformDialog({ platform }: { platform?: TradingPlatform }) {
                                 </DialogClose>
                                 <Button disabled={processing}>
                                     {processing ? 'Testing…' : 'Save'}
+                                </Button>
+                            </DialogFooter>
+                        </>
+                    )}
+                </Form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/** Permanent, so the word "delete" has to be typed first. */
+function DeletePlatforms({
+    platforms,
+    trigger,
+    onDeleted,
+}: {
+    platforms: TradingPlatform[];
+    trigger: string;
+    onDeleted?: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [typed, setTyped] = useState('');
+    const label =
+        platforms.length === 1
+            ? platforms[0].name
+            : `${platforms.length} platforms`;
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(value) => {
+                setOpen(value);
+                setTyped('');
+            }}
+        >
+            <DialogTrigger asChild>
+                <Button size="sm" variant="destructive">
+                    {trigger}
+                </Button>
+            </DialogTrigger>
+            <DialogContent>
+                <DialogTitle>Delete {label}?</DialogTitle>
+                <DialogDescription>
+                    This permanently removes the saved connection and everything
+                    synced from it: clients, their records and any edits made
+                    here. It cannot be undone. Nothing changes on the trading
+                    platform. To only stop syncing, use Pause instead.
+                </DialogDescription>
+                {platforms.length > 1 && (
+                    <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm">
+                        {platforms.map((platform) => (
+                            <li key={platform.id}>{platform.name}</li>
+                        ))}
+                    </ul>
+                )}
+                <Form
+                    {...destroy.form()}
+                    options={{ preserveScroll: true }}
+                    onSuccess={() => {
+                        setOpen(false);
+                        onDeleted?.();
+                    }}
+                    className="space-y-4"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            {platforms.map((platform) => (
+                                <input
+                                    key={platform.id}
+                                    type="hidden"
+                                    name="ids[]"
+                                    value={platform.id}
+                                />
+                            ))}
+                            <div className="grid gap-2">
+                                <Label htmlFor="confirm-delete">
+                                    Type delete to confirm
+                                </Label>
+                                <Input
+                                    id="confirm-delete"
+                                    value={typed}
+                                    onChange={(event) =>
+                                        setTyped(event.target.value)
+                                    }
+                                    autoComplete="off"
+                                />
+                                <InputError
+                                    message={Object.values(errors)[0]}
+                                />
+                            </div>
+                            <DialogFooter className="gap-2">
+                                <DialogClose asChild>
+                                    <Button type="button" variant="secondary">
+                                        Cancel
+                                    </Button>
+                                </DialogClose>
+                                <Button
+                                    variant="destructive"
+                                    disabled={
+                                        processing ||
+                                        typed.trim().toLowerCase() !== 'delete'
+                                    }
+                                >
+                                    {processing ? 'Deleting…' : 'Delete'}
                                 </Button>
                             </DialogFooter>
                         </>
